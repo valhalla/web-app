@@ -17,6 +17,11 @@ import {
   VALHALLA_ACCESS_RESTRICTIONS_PERMANENT_LAYER,
   VALHALLA_ACCESS_RESTRICTIONS_TIMED_LAYER,
   VALHALLA_LAYERS,
+  VALHALLA_INTERACTIVE_LAYER_IDS,
+  VALHALLA_TURN_RESTRICTIONS_LAYER,
+  VALHALLA_TURN_RESTRICTIONS_LAYER_ID,
+  VALHALLA_TURN_RESTRICTIONS_HEADS_LAYER,
+  VALHALLA_TURN_RESTRICTIONS_HEADS_LAYER_ID,
   getValhallaTileUrl,
   getValhallaSourceSpec,
 } from './valhalla-layers';
@@ -49,7 +54,7 @@ describe('valhalla-layers', () => {
     });
 
     it('should export VALHALLA_LAYERS array with all layers', () => {
-      expect(VALHALLA_LAYERS).toHaveLength(5);
+      expect(VALHALLA_LAYERS).toHaveLength(7);
       expect(VALHALLA_LAYERS).toContain(VALHALLA_EDGES_LAYER);
       expect(VALHALLA_LAYERS).toContain(VALHALLA_SHORTCUTS_LAYER);
       expect(VALHALLA_LAYERS).toContain(VALHALLA_NODES_LAYER);
@@ -59,6 +64,37 @@ describe('valhalla-layers', () => {
       expect(VALHALLA_LAYERS).toContain(
         VALHALLA_ACCESS_RESTRICTIONS_TIMED_LAYER
       );
+      expect(VALHALLA_LAYERS).toContain(VALHALLA_TURN_RESTRICTIONS_LAYER);
+      expect(VALHALLA_LAYERS).toContain(VALHALLA_TURN_RESTRICTIONS_HEADS_LAYER);
+    });
+
+    it('should make every layer but the turn restriction heads interactive', () => {
+      expect(VALHALLA_INTERACTIVE_LAYER_IDS).toEqual(
+        VALHALLA_LAYERS.map((layer) => layer.id).filter(
+          (layerId) => layerId !== VALHALLA_TURN_RESTRICTIONS_HEADS_LAYER_ID
+        )
+      );
+      expect(VALHALLA_INTERACTIVE_LAYER_IDS).toContain(
+        VALHALLA_TURN_RESTRICTIONS_LAYER_ID
+      );
+    });
+  });
+
+  describe('VALHALLA_TURN_RESTRICTIONS_LAYER', () => {
+    const turnRestrictionsLayer =
+      VALHALLA_TURN_RESTRICTIONS_LAYER as LineLayerSpecification;
+
+    it('should draw only the LineString features of turn_restrictions', () => {
+      expect(turnRestrictionsLayer.id).toBe(
+        VALHALLA_TURN_RESTRICTIONS_LAYER_ID
+      );
+      expect(turnRestrictionsLayer['source-layer']).toBe('turn_restrictions');
+      expect(turnRestrictionsLayer.filter).toEqual([
+        '==',
+        ['geometry-type'],
+        'LineString',
+      ]);
+      expect(turnRestrictionsLayer.minzoom).toBe(16);
     });
   });
 

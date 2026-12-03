@@ -137,6 +137,14 @@ describe('TilesProperty', () => {
       expect(screen.getByText('Motorcycle')).toBeInTheDocument();
     });
 
+    it('should decode restriction modes bitmask to badges', () => {
+      // 1 (Auto) + 8 (Truck) = 9
+      render(<TilesProperty propertyKey="modes" value={9} />);
+      expect(screen.getByText('Auto')).toBeInTheDocument();
+      expect(screen.getByText('Truck')).toBeInTheDocument();
+      expect(screen.queryByText('Bicycle')).not.toBeInTheDocument();
+    });
+
     it('should show None for zero bitmask', () => {
       render(<TilesProperty propertyKey="access:fwd" value={0} />);
       expect(screen.getByText('None')).toBeInTheDocument();

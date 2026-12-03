@@ -9,6 +9,7 @@ import {
   VALHALLA_LAYERS,
   getValhallaSourceSpec,
 } from './valhalla-layers';
+import { addValhallaIcons } from './valhalla-icons';
 
 interface ValhallaLayersToggleProps {
   customLayers: { layer: LayerSpecification; visible: boolean }[];
@@ -49,6 +50,7 @@ export const ValhallaLayersToggle = ({
       if (!map.getSource(VALHALLA_SOURCE_ID)) {
         map.addSource(VALHALLA_SOURCE_ID, getValhallaSourceSpec());
       }
+      addValhallaIcons(map);
       for (const layer of VALHALLA_LAYERS) {
         if (!map.getLayer(layer.id)) {
           map.addLayer(layer);

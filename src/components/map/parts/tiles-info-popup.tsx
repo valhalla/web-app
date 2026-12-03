@@ -1,8 +1,28 @@
 import { Button } from '@/components/ui/button';
-import { X, Route, MapPin } from 'lucide-react';
+import {
+  X,
+  Route,
+  MapPin,
+  Ban,
+  CornerUpRight,
+  type LucideIcon,
+} from 'lucide-react';
 import type { MapGeoJSONFeature } from 'maplibre-gl';
 
 import { TilesProperty } from './tiles-property';
+
+const SOURCE_LAYER_DISPLAY: Record<
+  string,
+  { label: string; icon: LucideIcon }
+> = {
+  edges: { label: 'Edge', icon: Route },
+  shortcuts: { label: 'Shortcut', icon: Route },
+  nodes: { label: 'Node', icon: MapPin },
+  access_restrictions: { label: 'Access Restriction', icon: Ban },
+  turn_restrictions: { label: 'Turn Restriction', icon: CornerUpRight },
+};
+
+const FALLBACK_DISPLAY = { label: 'Feature', icon: MapPin };
 
 interface TilesInfoPopupProps {
   features: MapGeoJSONFeature[];
@@ -24,14 +44,9 @@ export function TilesInfoPopup({ features, onClose }: TilesInfoPopupProps) {
       </Button>
 
       {features.map((feature, index) => {
-        const isEdge = feature.sourceLayer === 'edges';
-        const isShortcut = feature.sourceLayer === 'shortcuts';
-        const isEdgeLike = isEdge || isShortcut;
-        let layerType = 'Node';
-        if (isEdge) layerType = 'Edge';
-        else if (isShortcut) layerType = 'Shortcut';
+        const { label: layerType, icon: Icon } =
+          SOURCE_LAYER_DISPLAY[feature.sourceLayer ?? ''] ?? FALLBACK_DISPLAY;
         const properties = feature.properties || {};
-        const Icon = isEdgeLike ? Route : MapPin;
 
         return (
           <div
