@@ -84,6 +84,18 @@ describe('TilesInfoPopup', () => {
     expect(screen.getByText('Shortcut')).toBeInTheDocument();
   });
 
+  it('should display restriction labels for restriction features', () => {
+    const features = [
+      createMockFeature('turn_restrictions', { modes: 1661 }),
+      createMockFeature('access_restrictions', { type: 6 }),
+    ];
+
+    render(<TilesInfoPopup features={features} onClose={vi.fn()} />);
+
+    expect(screen.getByText('Turn Restriction 1')).toBeInTheDocument();
+    expect(screen.getByText('Access Restriction 2')).toBeInTheDocument();
+  });
+
   it('should display all properties of a feature', () => {
     render(<TilesInfoPopup {...defaultProps} />);
 

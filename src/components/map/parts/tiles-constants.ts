@@ -138,5 +138,7 @@ export const bitmaskPropertyMappings: Record<string, Record<number, string>> = {
   'access:fwd': accessFlagNames,
   'access:bwd': accessFlagNames,
   access: accessFlagNames,
+  // restriction layers' affected travel modes, same access mask as edges
+  modes: accessFlagNames,
   bike_network: bikeNetworkFlagNames,
 };

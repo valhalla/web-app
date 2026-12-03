@@ -33,6 +33,8 @@ const createMockMap = () => {
       delete layers[id];
     }),
     setLayoutProperty: vi.fn(),
+    hasImage: vi.fn(() => false),
+    addImage: vi.fn(),
     on: vi.fn(),
     off: vi.fn(),
     _sources: sources,
