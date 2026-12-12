@@ -1,4 +1,7 @@
-type Coordinate = [number, number]; // [latitude, longitude]
+import { decode } from './polyline';
+import { ELEVATION_INTERVAL } from './valhalla';
+
+type Coordinate = [number, number]; // [longitude, latitude]
 type RangeHeightPoint = [number, number]; // [distance, elevation]
 type LineStringCoordinate = [number, number, number, number]; // [longitude, latitude, elevation, distance]
 type HeightClass = -5 | -4 | -3 | -2 | -1 | 0 | 1 | 2 | 3 | 4 | 5;
@@ -65,70 +68,53 @@ const deriveHeightClass = (slope: number): HeightClass => {
   return heightClass;
 };
 
+/**
+ * Splits the profile into LineStrings of constant steepness class, each
+ * covering the segments between consecutive samples. Neighbouring features
+ * share their boundary sample, so the graph has no gaps and ends at the last
+ * sample.
+ */
 export const buildHeightgraphData = (
   coordinates: Coordinate[],
   rangeHeightData: RangeHeightPoint[]
 ): HeightGraphFeatureCollection[] => {
   const features: HeightGraphFeature[] = [];
 
-  let LineStringCoordinates: LineStringCoordinate[] = [];
-  let previousHeightClass: HeightClass | undefined;
+  const toLineStringCoordinate = (index: number): LineStringCoordinate => [
+    coordinates[index]![0], // lng
+    coordinates[index]![1], // lat
+    rangeHeightData[index]![1], // elevation
+    rangeHeightData[index]![0], // distance from start
+  ];
 
-  rangeHeightData.forEach((item, index) => {
-    if (index < rangeHeightData.length - 1) {
-      const riseThis = item[1];
-      const riseNext = rangeHeightData[index + 1]![1];
-      const rise = riseNext - riseThis;
-      const run = rangeHeightData[index + 1]![0] - item[0];
+  for (let index = 0; index < rangeHeightData.length - 1; index++) {
+    const [startDistance, startElevation] = rangeHeightData[index]!;
+    const [endDistance, endElevation] = rangeHeightData[index + 1]!;
+    const slope =
+      ((endElevation - startElevation) / (endDistance - startDistance)) * 100;
+    const heightClass: HeightClass = isNaN(slope)
+      ? 0
+      : deriveHeightClass(slope);
 
-      const slope = (rise / run) * 100;
-      const heightClass: HeightClass = isNaN(slope)
-        ? 0
-        : deriveHeightClass(slope);
-
-      // IDEA FOR BUILDING GEOJSON FOR HEIGHTGRAPH:
-      // Basic idea is keepon adding points to current LineString as long as they have same heightClass
-      // If we sense that the heightClass has changed, we add current LineString as one feature in GeoJSON
-      // new heightClass new LineString
-      // height graph works by taking a geojson with collection of LineStrings and coloring them based on heightClass property
-
-      // this checks if heightClass has changed and we need to add current LineString as one feature in GeoJSON
-      if (previousHeightClass !== heightClass) {
-        // since at this point we have a change in height class this will be the last point in current LineString
-        LineStringCoordinates.push([
-          coordinates[index]![0], // lng
-          coordinates[index]![1], // lat
-          rangeHeightData[index]![1], // elevation
-          rangeHeightData[index]![0], // distance from start
-        ]);
-
-        // add current LineString as one feature in GeoJSON
-        features.push({
-          type: 'Feature',
-          geometry: {
-            type: 'LineString',
-            coordinates: LineStringCoordinates,
-          },
-          properties: {
-            // attributeType is previousHeightClass because it is the heightClass upto this point in current LineString
-            // this is closing the linestring with all the points having same heightClass
-            attributeType: previousHeightClass || 0,
-          },
-        });
-        // reset LineStringCoordinates and prepare it for new GeoJSON feature
-        LineStringCoordinates = [];
-      }
-      // current point is also the stratting point for new LineString
-      LineStringCoordinates.push([
-        coordinates[index]![0], // lng
-        coordinates[index]![1], // lat
-        rangeHeightData[index]![1], // elevation
-        rangeHeightData[index]![0], // distance from start
-      ]);
-      // replace previousHeightClass with current heightClass
-      previousHeightClass = heightClass;
+    const currentFeature = features.at(-1);
+    if (currentFeature?.properties.attributeType === heightClass) {
+      currentFeature.geometry.coordinates.push(
+        toLineStringCoordinate(index + 1)
+      );
+    } else {
+      features.push({
+        type: 'Feature',
+        geometry: {
+          type: 'LineString',
+          coordinates: [
+            toLineStringCoordinate(index),
+            toLineStringCoordinate(index + 1),
+          ],
+        },
+        properties: { attributeType: heightClass },
+      });
     }
-  });
+  }
 
   return [
     {
@@ -139,6 +125,104 @@ export const buildHeightgraphData = (
       },
     } as HeightGraphFeatureCollection,
   ];
+};
+
+const EARTH_RADIUS_M = 6371008.8;
+
+const haversineDistance = (
+  [lat1, lng1]: [number, number],
+  [lat2, lng2]: [number, number]
+) => {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(a));
+};
+
+/**
+ * Valhalla returns a leg's `elevation` sampled every `elevation_interval`
+ * meters along the leg, starting at its first shape point. This pairs each
+ * sample with its position on the leg shape (linear interpolation) and its
+ * distance from the route start, ready for `buildHeightgraphData`.
+ *
+ * Shapes are [lat, lng]; returned coordinates are [lng, lat].
+ */
+export const sampleLegElevations = (
+  legs: { shape: [number, number][]; elevation?: number[] }[],
+  interval: number
+) => {
+  const coordinates: Coordinate[] = [];
+  const rangeHeight: RangeHeightPoint[] = [];
+  let legStartDistance = 0;
+
+  for (const { shape, elevation = [] } of legs) {
+    if (shape.length === 0) continue;
+
+    let segmentIndex = 0;
+    let segmentStartDistance = 0;
+    let segmentLength =
+      shape.length > 1 ? haversineDistance(shape[0]!, shape[1]!) : 0;
+
+    elevation.forEach((height, sampleIndex) => {
+      const sampleDistance = sampleIndex * interval;
+      while (
+        segmentStartDistance + segmentLength < sampleDistance &&
+        segmentIndex < shape.length - 2
+      ) {
+        segmentStartDistance += segmentLength;
+        segmentIndex++;
+        segmentLength = haversineDistance(
+          shape[segmentIndex]!,
+          shape[segmentIndex + 1]!
+        );
+      }
+
+      const [startLat, startLng] = shape[segmentIndex]!;
+      const [endLat, endLng] = shape[segmentIndex + 1] ?? shape[segmentIndex]!;
+      const fraction =
+        segmentLength > 0
+          ? Math.min(
+              1,
+              Math.max(
+                0,
+                (sampleDistance - segmentStartDistance) / segmentLength
+              )
+            )
+          : 0;
+
+      coordinates.push([
+        startLng + (endLng - startLng) * fraction,
+        startLat + (endLat - startLat) * fraction,
+      ]);
+      rangeHeight.push([legStartDistance + sampleDistance, height]);
+    });
+
+    for (let i = 1; i < shape.length; i++) {
+      legStartDistance += haversineDistance(shape[i - 1]!, shape[i]!);
+    }
+  }
+
+  return { coordinates, rangeHeight };
+};
+
+/**
+ * Heightgraph data for a route, built from the `elevation` Valhalla returns
+ * per leg when the request sets `elevation_interval`.
+ */
+export const buildRouteHeightgraphData = (
+  legs: { shape: string; elevation?: number[]; elevation_interval?: number }[]
+): HeightGraphFeatureCollection[] => {
+  const { coordinates, rangeHeight } = sampleLegElevations(
+    legs.map((leg) => ({
+      shape: decode(leg.shape, 6) as [number, number][],
+      elevation: leg.elevation,
+    })),
+    legs[0]?.elevation_interval ?? ELEVATION_INTERVAL
+  );
+  return buildHeightgraphData(coordinates, rangeHeight);
 };
 
 export const getInclineDeclineTotals = (legs: { elevation?: number[] }[]) => {
