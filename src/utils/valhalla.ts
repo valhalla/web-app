@@ -22,6 +22,9 @@ export const getValhallaHeaders = (): Record<string, string> =>
     ? { 'X-Client-Id': import.meta.env.VITE_CLIENT_ID ?? 'unknown-web-app' }
     : {};
 
+/** Meters between elevation samples requested along every route leg. */
+export const ELEVATION_INTERVAL = 30;
+
 export const buildLocateRequest = (
   latLng: { lat: number; lng: number },
   profile: Profile
@@ -76,7 +79,7 @@ export const buildDirectionsRequest = ({
       exclude_polygons: settings.directions.exclude_polygons,
       locations: makeLocations(activeWaypoints),
       units: 'kilometers',
-      elevation_interval: 30,
+      elevation_interval: ELEVATION_INTERVAL,
       alternates: settings.directions.alternates,
       id: 'valhalla_directions',
       language,
@@ -113,7 +116,7 @@ export const buildOptimizedRouteRequest = ({
       },
       locations: makeLocations(activeWaypoints),
       units: 'kilometers',
-      elevation_interval: 30,
+      elevation_interval: ELEVATION_INTERVAL,
       id: 'valhalla_optimized_route',
       language,
     },

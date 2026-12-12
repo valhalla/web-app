@@ -20,11 +20,10 @@ import {
   buildHeightRequest,
   getValhallaHeaders,
 } from '@/utils/valhalla';
-import { buildHeightgraphData } from '@/utils/heightgraph';
+import { buildRouteHeightgraphData } from '@/utils/heightgraph';
 import HeightGraph from '@/components/heightgraph';
 import { DrawControl } from './draw-control';
-import type { ParsedDirectionsGeometry, Summary } from '@/components/types';
-import type { FeatureCollection } from 'geojson';
+import type { Summary } from '@/components/types';
 import RoutingIcon from '@/images/routing_icon_minimal_bw.svg?url';
 import IsochronesIcon from '@/images/isochrones_icon_minimal_bw.svg?url';
 import MvtIcon from '@/images/mvt_icon_minimal_bw.svg?url';
@@ -103,15 +102,6 @@ export const MapComponent = () => {
     lat: number;
   } | null>(null);
   const [elevation, setElevation] = useState('');
-  const [heightPayload, setHeightPayload] = useState<{
-    range: boolean;
-    shape: { lat: number; lon: number }[];
-    id: string;
-  } | null>(null);
-  const [heightgraphData, setHeightgraphData] = useState<FeatureCollection[]>(
-    []
-  );
-  const [isHeightgraphExpanded, setIsHeightgraphExpanded] = useState(false);
   const waypoints = useDirectionsStore((state) => state.waypoints);
   const directionResults = useDirectionsStore((state) => state.results);
   const directionsSuccessful = useDirectionsStore((state) => state.successful);
@@ -331,59 +321,15 @@ export const MapComponent = () => {
     updateIsoPosition(popupLngLat.lng, popupLngLat.lat);
   }, [popupLngLat, updateIsoPosition]);
 
-  const getHeightData = useCallback(async () => {
+  const heightgraphData = useMemo(() => {
     const activeRoute =
       activeRouteIndex === 0
         ? directionResults.data
-        : (directionResults.data?.alternates?.[activeRouteIndex - 1] as
-            | ParsedDirectionsGeometry
-            | undefined);
-    if (!activeRoute?.decodedGeometry) return;
-
-    const heightPayloadNew = buildHeightRequest(
-      activeRoute.decodedGeometry as [number, number][]
-    );
-
-    if (JSON.stringify(heightPayload) !== JSON.stringify(heightPayloadNew)) {
-      setIsHeightLoading(true);
-      setHeightPayload(heightPayloadNew);
-
-      try {
-        const response = await fetch(`${getValhallaUrl()}/height`, {
-          method: 'POST',
-          headers: getValhallaHeaders(),
-          body: JSON.stringify(heightPayloadNew),
-        });
-
-        if (!response.ok) {
-          throw new Error('Could not fetch resource');
-        }
-
-        const data = await response.json();
-
-        const reversedGeometry = JSON.parse(
-          JSON.stringify(activeRoute.decodedGeometry)
-        ).map((pair: number[]) => {
-          return [...pair.reverse()];
-        });
-        const heightData = buildHeightgraphData(
-          reversedGeometry,
-          data.range_height
-        );
-        setHeightgraphData(heightData);
-      } catch (error) {
-        console.error(error);
-      } finally {
-        setIsHeightLoading(false);
-      }
-    }
-  }, [directionResults, activeRouteIndex, heightPayload]);
-
-  useEffect(() => {
-    if (isHeightgraphExpanded) {
-      getHeightData();
-    }
-  }, [isHeightgraphExpanded, getHeightData]);
+        : directionResults.data?.alternates?.[activeRouteIndex - 1];
+    return activeRoute?.trip?.legs
+      ? buildRouteHeightgraphData(activeRoute.trip.legs)
+      : [];
+  }, [directionResults.data, activeRouteIndex]);
 
   // Update markers when waypoints or isochrone centers change
   const geocodeResults = useIsochronesStore((state) => state.geocodeResults);
@@ -987,7 +933,6 @@ export const MapComponent = () => {
                 : window.innerWidth * 0.9
             }
             height={200}
-            onExpand={setIsHeightgraphExpanded}
             onHighlight={throttledSetHeightgraphHoverDistance}
           />
           <ToolButton

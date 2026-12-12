@@ -89,6 +89,7 @@ Server-state lives in TanStack Query. The global `QueryClient` (`src/lib/tanstac
 
 - **Valhalla base URL**: `getBaseUrl()` in `src/utils/base-url.ts` reads `localStorage['valhalla_base_url']` first, then falls back to `VITE_VALHALLA_URL`. The settings panel lets users override and `testConnection()` validates by hitting `/status` and checking `available_actions` includes `route` and `isochrone`.
 - **Client ID header**: Valhalla requests to the **default** server send `X-Client-Id: ${VITE_CLIENT_ID}` (via `getValhallaHeaders()` in `src/utils/valhalla.ts`). Requests to any custom server send no custom headers and no `Content-Type`, so they stay CORS-"simple": a bare `valhalla_service` (e.g. `localhost:8002`) answers OPTIONS preflights with 405; production only works because nginx answers them. `src/index.tsx` warns at startup if it's unset or `unknown-web-app`. Production CI sets it to `public-web-app`.
+- **Elevation**: route requests set `elevation_interval` (`ELEVATION_INTERVAL` in `src/utils/valhalla.ts`), so every route, alternates included, comes back with a per-leg `elevation` array. The heightgraph and the incline/decline totals are built from it (`buildRouteHeightgraphData` in `src/utils/heightgraph.ts`); `/height` is only called for the single point in the map info popup.
 - **Nominatim**: `src/utils/nominatim.ts`, base URL from `VITE_NOMINATIM_URL`.
 
 ### Conventions

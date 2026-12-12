@@ -3,9 +3,10 @@ import {
   buildHeightgraphData,
   colorMappings,
   getInclineDeclineTotals,
+  sampleLegElevations,
 } from './heightgraph';
 
-type Coordinate = [number, number]; // [latitude, longitude]
+type Coordinate = [number, number]; // [longitude, latitude]
 type RangeHeightPoint = [number, number]; // [distance, elevation]
 
 describe('buildHeightgraphData', () => {
@@ -63,8 +64,8 @@ describe('buildHeightgraphData', () => {
 
     const result = buildHeightgraphData(coordinates, rangeHeightData);
 
-    expect(result[0]!.features).toHaveLength(1); // One feature created when height class is first calculated
-    expect(result[0]!.features[0]!.properties.attributeType).toBe(0); // Previous height class (undefined becomes 0)
+    expect(result[0]!.features).toHaveLength(1);
+    expect(result[0]!.features[0]!.properties.attributeType).toBe(5);
   });
 
   it('should calculate steep downhill terrain (slope < -15%)', () => {
@@ -81,8 +82,8 @@ describe('buildHeightgraphData', () => {
 
     const result = buildHeightgraphData(coordinates, rangeHeightData);
 
-    expect(result[0]!.features).toHaveLength(1); // One feature created when height class is first calculated
-    expect(result[0]!.features[0]!.properties.attributeType).toBe(0); // Previous height class (undefined becomes 0)
+    expect(result[0]!.features).toHaveLength(1);
+    expect(result[0]!.features[0]!.properties.attributeType).toBe(-5);
   });
 
   it('should handle different slope ranges correctly', () => {
@@ -97,16 +98,23 @@ describe('buildHeightgraphData', () => {
     const rangeHeightData: RangeHeightPoint[] = [
       [0, 100],
       [100, 102], // 2% slope = height class 1
-      [200, 105], // 3% slope = height class 1
-      [300, 107], // 2% slope = height class 1
-      [400, 111], // 4% slope = height class 2
-      [500, 116], // 5% slope = height class 2
+      [200, 104.5], // 2.5% slope = height class 1
+      [300, 106.5], // 2% slope = height class 1
+      [400, 110.5], // 4% slope = height class 2
+      [500, 115.5], // 5% slope = height class 2
     ];
 
     const result = buildHeightgraphData(coordinates, rangeHeightData);
 
-    // Features are created when height class changes, not based on total unique classes
-    expect(result[0]!.features.length).toBeGreaterThan(0);
+    expect(
+      result[0]!.features.map((feature) => ({
+        heightClass: feature.properties.attributeType,
+        distances: feature.geometry.coordinates.map(([, , , d]) => d),
+      }))
+    ).toEqual([
+      { heightClass: 1, distances: [0, 100, 200, 300] },
+      { heightClass: 2, distances: [300, 400, 500] },
+    ]);
   });
 
   it('should create separate features for different height classes', () => {
@@ -122,18 +130,14 @@ describe('buildHeightgraphData', () => {
       [100, 110], // 10% slope = height class 4
       [200, 115], // 5% slope = height class 2
       [300, 112], // -3% slope = height class -1
-      [400, 108], // -4% slope = height class -2
+      [400, 107], // -5% slope = height class -2
     ];
 
     const result = buildHeightgraphData(coordinates, rangeHeightData);
 
-    expect(result[0]!.features.length).toBeGreaterThan(1);
-
-    // Check that we get different height classes
-    const heightClasses = result[0]!.features.map(
-      (f) => f.properties.attributeType
-    );
-    expect(new Set(heightClasses).size).toBeGreaterThan(1);
+    expect(result[0]!.features.map((f) => f.properties.attributeType)).toEqual([
+      4, 2, -1, -2,
+    ]);
   });
 
   it('should handle NaN slope values gracefully', () => {
@@ -143,7 +147,7 @@ describe('buildHeightgraphData', () => {
     ];
     const rangeHeightData: RangeHeightPoint[] = [
       [0, 100],
-      [0, 105], // Same distance but different elevation = infinite slope
+      [0, 100], // Same distance and elevation = 0/0 slope
     ];
 
     const result = buildHeightgraphData(coordinates, rangeHeightData);
@@ -166,20 +170,16 @@ describe('buildHeightgraphData', () => {
 
     const result = buildHeightgraphData(coordinates, rangeHeightData);
 
-    // Only features are created when height classes change
-    if (result[0]!.features.length > 0) {
-      const feature = result[0]!.features[0]!;
-      expect(feature.type).toBe('Feature');
-      expect(feature.geometry.type).toBe('LineString');
-      expect(feature.geometry.coordinates.length).toBeGreaterThan(0);
-
-      // Check coordinate format: [longitude, latitude, elevation]
-      const firstCoord = feature.geometry.coordinates[0]!;
-      expect(firstCoord).toHaveLength(4);
-      expect(firstCoord[0]).toBe(40.7128); // longitude (first element from coordinates)
-      expect(firstCoord[1]).toBe(-74.006); // latitude (second element from coordinates)
-      expect(firstCoord[2]).toBe(100); // elevation from rangeHeightData
-    }
+    expect(result[0]!.features).toHaveLength(1);
+    const feature = result[0]!.features[0]!;
+    expect(feature.type).toBe('Feature');
+    expect(feature.geometry.type).toBe('LineString');
+    // [longitude, latitude, elevation, distance], through the last sample
+    expect(feature.geometry.coordinates).toEqual([
+      [40.7128, -74.006, 100, 0],
+      [40.7129, -74.0061, 102, 100],
+      [40.713, -74.0062, 104, 200],
+    ]);
   });
 
   it('should test all height class boundaries', () => {
@@ -205,7 +205,7 @@ describe('buildHeightgraphData', () => {
       [300, 85.5], // -2.5% slope = height class -1
       [400, 85.5], // 0% slope = height class 0
       [500, 86.5], // 1% slope = height class 1
-      [600, 89.5], // 3% slope = height class 1
+      [600, 89.5], // 3% slope = height class 2
       [700, 95.5], // 6% slope = height class 2
       [800, 104.5], // 9% slope = height class 3
       [900, 117.5], // 13% slope = height class 4
@@ -214,20 +214,14 @@ describe('buildHeightgraphData', () => {
 
     const result = buildHeightgraphData(coordinates, rangeHeightData);
 
-    // Should have multiple features with different height classes
-    expect(result[0]!.features.length).toBeGreaterThan(0);
-
     const heightClasses = result[0]!.features.map(
       (f) => f.properties.attributeType
     );
+    expect(heightClasses).toEqual([-5, 2, -1, 0, 1, 2, 3, 4, 5]);
 
-    // Should include various height classes, but remember features represent PREVIOUS height classes
-    // The actual height class changes will create features with the previous height class
-    expect(heightClasses).toContain(-5); // steep downhill
-    expect(heightClasses).toContain(0); // flat
-    expect(heightClasses).toContain(1); // gentle uphill
-    expect(heightClasses).toContain(2); // moderate uphill
-    // Note: Class 5 might not appear as a previous class if it's the final segment
+    const lastFeatureCoordinates =
+      result[0]!.features.at(-1)!.geometry.coordinates;
+    expect(lastFeatureCoordinates.at(-1)![3]).toBe(1000);
   });
 });
 
@@ -275,6 +269,70 @@ describe('colorMappings', () => {
       expect(mapping.text).toBeTruthy();
       expect(typeof mapping.text).toBe('string');
       expect(mapping.text.length).toBeGreaterThan(0);
+    });
+  });
+});
+
+describe('sampleLegElevations', () => {
+  // ~111.2 m due north along the prime meridian, shapes are [lat, lng]
+  const northbound: [number, number][] = [
+    [0, 0],
+    [0.001, 0],
+  ];
+  const metersPerDegree = 111195.08;
+
+  it('places each sample at its interval along the leg shape', () => {
+    const { coordinates, rangeHeight } = sampleLegElevations(
+      [{ shape: northbound, elevation: [10, 20, 30, 40] }],
+      30
+    );
+
+    expect(rangeHeight).toEqual([
+      [0, 10],
+      [30, 20],
+      [60, 30],
+      [90, 40],
+    ]);
+    expect(coordinates).toHaveLength(4);
+    expect(coordinates[0]).toEqual([0, 0]);
+    expect(coordinates[1]![0]).toBe(0);
+    expect(coordinates[1]![1]).toBeCloseTo(30 / metersPerDegree, 7);
+  });
+
+  it('offsets later legs by the length of the preceding legs', () => {
+    const { rangeHeight, coordinates } = sampleLegElevations(
+      [
+        { shape: northbound, elevation: [10] },
+        {
+          shape: [
+            [0.001, 0],
+            [0.002, 0],
+          ],
+          elevation: [50, 60],
+        },
+      ],
+      30
+    );
+
+    expect(rangeHeight[1]![0]).toBeCloseTo(0.001 * metersPerDegree, 0);
+    expect(rangeHeight[2]![0]).toBeCloseTo(0.001 * metersPerDegree + 30, 0);
+    expect(rangeHeight.map(([, height]) => height)).toEqual([10, 50, 60]);
+    expect(coordinates[1]).toEqual([0, 0.001]);
+  });
+
+  it('clamps samples past the shape end to its last point', () => {
+    const { coordinates } = sampleLegElevations(
+      [{ shape: northbound, elevation: [10, 20, 30, 40, 50] }],
+      30
+    );
+
+    expect(coordinates[4]![1]).toBeCloseTo(0.001, 9);
+  });
+
+  it('skips legs without elevation', () => {
+    expect(sampleLegElevations([{ shape: northbound }], 30)).toEqual({
+      coordinates: [],
+      rangeHeight: [],
     });
   });
 });
