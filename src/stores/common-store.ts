@@ -48,6 +48,29 @@ interface CommonActions {
 
 type CommonStore = CommonState & CommonActions;
 
+export const DIRECTIONS_PANEL_STORAGE_KEY = 'directions_panel_open';
+export const SETTINGS_PANEL_STORAGE_KEY = 'settings_panel_open';
+const readStoredBoolean = (key: string, fallback: boolean): boolean => {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const stored = window.localStorage.getItem(key);
+    if (stored === 'true') return true;
+    if (stored === 'false') return false;
+  } catch {
+    // Ignore storage access errors
+  }
+  return fallback;
+};
+
+const writeStoredBoolean = (key: string, value: boolean): void => {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(key, String(value));
+  } catch {
+    // Ignore storage write errors
+  }
+};
+
 // Open the left panel by default on non-mobile viewports (Tailwind md breakpoint).
 const DEFAULT_PANEL_OPEN =
   typeof window !== 'undefined' && window.innerWidth >= 768;
@@ -55,8 +78,11 @@ const DEFAULT_PANEL_OPEN =
 export const useCommonStore = create<CommonStore>()(
   devtools(
     immer((set) => ({
-      settingsPanelOpen: false,
-      directionsPanelOpen: DEFAULT_PANEL_OPEN,
+      settingsPanelOpen: readStoredBoolean(SETTINGS_PANEL_STORAGE_KEY, false),
+      directionsPanelOpen: readStoredBoolean(
+        DIRECTIONS_PANEL_STORAGE_KEY,
+        DEFAULT_PANEL_OPEN
+      ),
       coordinates: [],
       loading: false,
       settings: { ...settingsInit },
@@ -73,6 +99,10 @@ export const useCommonStore = create<CommonStore>()(
         set(
           (state) => {
             state.settingsPanelOpen = !state.settingsPanelOpen;
+            writeStoredBoolean(
+              SETTINGS_PANEL_STORAGE_KEY,
+              state.settingsPanelOpen
+            );
           },
           undefined,
           'toggleSettings'
@@ -81,6 +111,10 @@ export const useCommonStore = create<CommonStore>()(
         set(
           (state) => {
             state.directionsPanelOpen = !state.directionsPanelOpen;
+            writeStoredBoolean(
+              DIRECTIONS_PANEL_STORAGE_KEY,
+              state.directionsPanelOpen
+            );
           },
           undefined,
           'toggleDirections'
